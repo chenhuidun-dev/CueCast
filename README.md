@@ -60,13 +60,9 @@
 
 ## 界面预览
 
-> 可将实际运行截图放入 `docs/screenshots/` 目录后在此展示（推荐包含：录制工作台深/浅双色、非破坏性剪辑器、自研分轨查看器、隐身提词器）。
-
-<!--
-| 录制工作台 | 非破坏性剪辑器 |
+| 录制工作台 | 极速项目库（持久化首帧封面） |
 | :---: | :---: |
-| ![Recorder](docs/screenshots/recorder.png) | ![Editor](docs/screenshots/editor.png) |
--->
+| ![录制工作台](docs/screenshots/recorder.jpg) | ![极速项目库](docs/screenshots/library.jpg) |
 
 ---
 
@@ -156,6 +152,16 @@ CueCast 的实现离不开以下优秀开源项目：
 - [windows-capture](https://github.com/NiiightmareXD/windows-capture) — 高性能 Rust Windows Graphics Capture 封装
 - [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx) — 离线本地语音识别推理引擎
 - [Mediabunny](https://github.com/Vanilagy/mediabunny) — 现代 WebCodecs 媒体封装与解复用库
+
+---
+
+## 交流与反馈
+
+如果在使用过程中有任何问题、功能建议或新的想法，欢迎提交 [Issue](https://github.com/chenhuidun-dev/CueCast/issues)，也非常欢迎扫码加我微信好友一起交流：
+
+<div align="center">
+  <img src="docs/screenshots/wechat-qr.png" alt="微信交流二维码" width="220" />
+</div>
 
 ---
 
