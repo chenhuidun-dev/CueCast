@@ -1,0 +1,51 @@
+[package]
+name = "cuecast"
+version = "1.0.0"
+description = "Open-source Windows screen recorder with stealth teleprompter, offline voice-following, and auto-zoom studio editor"
+authors = ["chenhuidun"]
+license = "MIT"
+repository = "https://github.com/chenhuidun-dev/CueCast"
+homepage = "https://github.com/chenhuidun-dev/CueCast"
+edition = "2021"
+
+[lib]
+name = "cuecast_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+crossbeam-channel = "0.5"
+bzip2 = "0.5"
+hound = "3.5"
+pinyin = "0.10"
+png = "0.17"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+rtrb = "0.3"
+sherpa-onnx = "2"
+tar = "0.4"
+wasapi = "0.17"
+windows-capture = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_Storage_Xps",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Power",
+  "Win32_System_Threading",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }

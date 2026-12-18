@@ -1,0 +1,278 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  /* Obsidian Studio (Dark) — Monochrome Pro inspired by Linear, Screen Studio & Apple Pro */
+  --bg-app: #0a0a0c;
+  --bg-panel: #111114;
+  --bg-card: #16161a;
+  --bg-elevated: #1e1e24;
+  --bg-hover: #25252d;
+  --bg-input: #0e0e11;
+  --bg-popover: rgba(20, 20, 25, 0.96);
+
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.13);
+  --highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #686873;
+
+  /* Monochrome Primary CTA */
+  --cta-bg: #f4f4f5;
+  --cta-bg-hover: #ffffff;
+  --cta-text: #09090b;
+
+  /* Subtle Linear Indigo Accent (selection, slider fill, zoom blocks) */
+  --accent: #5e6ad2;
+  --accent-soft: rgba(94, 106, 210, 0.16);
+  --accent-border: rgba(124, 134, 232, 0.42);
+  --accent-text: #c7cef8;
+
+  /* Semantic Status Colors */
+  --rec-red: #e5484d;
+  --rec-red-hover: #f2555a;
+  --ok-green: #30a46c;
+  --cut-amber: #f5a623;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --shadow-popover: 0 12px 36px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --stage-dot: rgba(255, 255, 255, 0.055);
+  --bg-ghost-hover: rgba(255, 255, 255, 0.06);
+  --bg-track-rail: rgba(255, 255, 255, 0.08);
+  --bg-timeline: #0b0b0e;
+  --playhead-color: #ffffff;
+  --kbd-bg: rgba(255, 255, 255, 0.14);
+  --kbd-border: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.12);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.24);
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  /* Porcelain Studio (Light) — Crisp Apple/Linear Light Surface */
+  --bg-app: #f4f5f7;
+  --bg-panel: #ffffff;
+  --bg-card: #ffffff;
+  --bg-elevated: #eceef2;
+  --bg-hover: #e3e6ec;
+  --bg-input: #f8f9fb;
+  --bg-popover: rgba(255, 255, 255, 0.97);
+
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.15);
+  --highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+  --text-primary: #111114;
+  --text-secondary: #52525b;
+  --text-muted: #868692;
+
+  /* Monochrome Primary CTA */
+  --cta-bg: #111114;
+  --cta-bg-hover: #27272a;
+  --cta-text: #ffffff;
+
+  --accent: #4f46e5;
+  --accent-soft: rgba(79, 70, 229, 0.1);
+  --accent-border: rgba(79, 70, 229, 0.35);
+  --accent-text: #4338ca;
+
+  --rec-red: #e5484d;
+  --rec-red-hover: #dc3b40;
+  --ok-green: #25965f;
+  --cut-amber: #d9820b;
+
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.05), 0 4px 14px rgba(15, 23, 42, 0.03);
+  --shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  --stage-dot: rgba(15, 23, 42, 0.07);
+  --bg-ghost-hover: rgba(15, 23, 42, 0.055);
+  --bg-track-rail: rgba(15, 23, 42, 0.1);
+  --bg-timeline: #ebedf2;
+  --playhead-color: #111114;
+  --kbd-bg: rgba(15, 23, 42, 0.07);
+  --kbd-border: rgba(15, 23, 42, 0.12);
+  --scrollbar-thumb: rgba(15, 23, 42, 0.14);
+  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.28);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI",
+    "PingFang SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+}
+
+/* Semantic surface classes */
+.cc-app {
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+}
+
+.cc-panel {
+  background-color: var(--bg-panel);
+  border-color: var(--border-subtle);
+}
+
+.cc-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.cc-elevated {
+  background-color: var(--bg-elevated);
+  border-color: var(--border-subtle);
+}
+
+.cc-popover {
+  background-color: var(--bg-popover);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-popover);
+}
+
+.cc-input {
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.cc-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  outline: none;
+}
+
+.cc-border {
+  border-color: var(--border-subtle);
+}
+
+.cc-border-strong {
+  border-color: var(--border-strong);
+}
+
+.cc-text-primary {
+  color: var(--text-primary);
+}
+
+.cc-text-secondary {
+  color: var(--text-secondary);
+}
+
+.cc-text-muted {
+  color: var(--text-muted);
+}
+
+/* Buttons: Monochrome Pro Hierarchy */
+.cc-cta {
+  background-color: var(--cta-bg);
+  color: var(--cta-text);
+  transition: background-color 140ms ease, transform 120ms ease, opacity 140ms ease;
+}
+
+.cc-cta:hover:not(:disabled) {
+  background-color: var(--cta-bg-hover);
+}
+
+.cc-cta:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.cc-btn {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease;
+}
+
+.cc-btn:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+}
+
+.cc-btn-ghost {
+  background-color: transparent;
+  color: var(--text-secondary);
+  transition: background-color 130ms ease, color 130ms ease;
+}
+
+.cc-btn-ghost:hover:not(:disabled) {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.cc-btn-active {
+  background-color: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-text);
+}
+
+/* Subtle studio canvas dot-grid */
+.cc-stage-grid {
+  background-color: var(--bg-app);
+  background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* Subtle kbd pill */
+.cc-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  background: var(--kbd-bg);
+  border: 1px solid var(--kbd-border);
+}
+
+/* Remove clunky native number spinners everywhere */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  appearance: textfield;
+}
+
+/* Prompter soft top/bottom reading mask */
+.cc-prompter-mask {
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 84%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 84%, transparent 100%);
+}
+
+/* Ultra-thin overlay scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
