@@ -23,7 +23,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use tar::Archive;
 use tauri::ipc::{InvokeBody, Request};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -312,6 +312,11 @@ fn build_sensevoice_recognizer(dir: &Path) -> Result<OfflineRecognizer, String> 
     Ok(rec)
 }
 
+struct CachedRecognizer {
+    model_dir: PathBuf,
+    recognizer: OnlineRecognizer,
+}
+
 struct ActiveVoiceSession {
     stop_flag: Arc<AtomicBool>,
     matcher: Arc<Mutex<BilingualVoiceMatcher>>,
@@ -321,6 +326,8 @@ struct ActiveVoiceSession {
 pub struct VoiceAsrState {
     downloading: Arc<AtomicBool>,
     sensevoice_downloading: Arc<AtomicBool>,
+    prewarming: Arc<AtomicBool>,
+    cached_recognizer: Arc<Mutex<Option<CachedRecognizer>>>,
     active: Mutex<Option<ActiveVoiceSession>>,
 }
 
@@ -329,9 +336,58 @@ impl Default for VoiceAsrState {
         Self {
             downloading: Arc::new(AtomicBool::new(false)),
             sensevoice_downloading: Arc::new(AtomicBool::new(false)),
+            prewarming: Arc::new(AtomicBool::new(false)),
+            cached_recognizer: Arc::new(Mutex::new(None)),
             active: Mutex::new(None),
         }
     }
+}
+
+/// Silently pre-load the 85MB Zipformer OnlineRecognizer in the background so clicking "语音跟随" starts in <20ms!
+#[tauri::command]
+pub async fn prewarm_voice_follow_model(
+    app: AppHandle,
+    state: State<'_, VoiceAsrState>,
+) -> Result<bool, String> {
+    let dir = model_dir_path(&app)?;
+    if !is_model_ready(&dir) {
+        return Ok(false);
+    }
+    if state.active.lock().map(|g| g.is_some()).unwrap_or(false) {
+        return Ok(true);
+    }
+    if let Ok(guard) = state.cached_recognizer.lock() {
+        if guard.as_ref().map(|c| c.model_dir == dir).unwrap_or(false) {
+            return Ok(true);
+        }
+    }
+    if state
+        .prewarming
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Ok(false);
+    }
+
+    let cache_slot = state.cached_recognizer.clone();
+    let prewarming_flag = state.prewarming.clone();
+    let dir_clone = dir.clone();
+
+    let res = tauri::async_runtime::spawn_blocking(move || -> Result<bool, String> {
+        let rec = build_recognizer(&dir_clone, 3.2, 1.8, 25.0)?;
+        if let Ok(mut guard) = cache_slot.lock() {
+            *guard = Some(CachedRecognizer {
+                model_dir: dir_clone,
+                recognizer: rec,
+            });
+        }
+        Ok(true)
+    })
+    .await
+    .map_err(|e| format!("prewarm join error: {e}"));
+
+    prewarming_flag.store(false, Ordering::SeqCst);
+    res?
 }
 
 #[tauri::command]
@@ -552,7 +608,7 @@ pub async fn download_sensevoice_model(
 }
 
 #[tauri::command]
-pub fn start_voice_follow(
+pub async fn start_voice_follow(
     app: AppHandle,
     state: State<'_, VoiceAsrState>,
     script: String,
@@ -564,10 +620,34 @@ pub fn start_voice_follow(
         return Err("离线语音模型尚未下载，请先点击下载中英双语模型".to_string());
     }
 
-    stop_voice_follow_internal(&state);
+    // Stop any previous active session off the IPC thread (its thread returns the warm recognizer into cache_slot).
+    let prev_session = state.active.lock().ok().and_then(|mut g| g.take());
+    if let Some(mut sess) = prev_session {
+        sess.stop_flag.store(true, Ordering::SeqCst);
+        if let Some(h) = sess.worker_join.take() {
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                let _ = h.join();
+            })
+            .await;
+        }
+    }
 
-    // Relaxed endpoint silences so brief breaths keep streaming context intact
-    let recognizer = build_recognizer(&dir, 3.2, 1.8, 25.0)?;
+    // Fast path: reuse pre-warmed OnlineRecognizer in <1ms! Cold path: build off-thread in spawn_blocking.
+    let cache_slot = state.cached_recognizer.clone();
+    let dir_for_load = dir.clone();
+    let recognizer = tauri::async_runtime::spawn_blocking(move || -> Result<OnlineRecognizer, String> {
+        if let Ok(mut guard) = cache_slot.lock() {
+            if let Some(cached) = guard.take() {
+                if cached.model_dir == dir_for_load {
+                    log_diagnostic("OnlineRecognizer cache hit -> instant voice-follow start");
+                    return Ok(cached.recognizer);
+                }
+            }
+        }
+        build_recognizer(&dir_for_load, 3.2, 1.8, 25.0)
+    })
+    .await
+    .map_err(|e| format!("加载语音模型任务异常: {e}"))??;
 
     let stop_flag = Arc::new(AtomicBool::new(false));
     let matcher = Arc::new(Mutex::new(BilingualVoiceMatcher::new(
@@ -578,6 +658,8 @@ pub fn start_voice_follow(
     let stop_clone = stop_flag.clone();
     let matcher_clone = matcher.clone();
     let app_clone = app.clone();
+    let return_cache_slot = state.cached_recognizer.clone();
+    let return_model_dir = dir;
 
     let worker_join = thread::Builder::new()
         .name("cuecast-voice-asr".to_string())
@@ -585,15 +667,6 @@ pub fn start_voice_follow(
             #[cfg(target_os = "windows")]
             {
                 let _ = initialize_mta();
-                let Ok(device) = open_wasapi_device(Direction::Capture, mic_device_id.as_deref())
-                else {
-                    let _ = app_clone.emit("asr:error", "无法打开所选麦克风进行语音跟随");
-                    return;
-                };
-                let Ok(mut audio_client) = device.get_iaudioclient() else {
-                    return;
-                };
-
                 let desired_format = WaveFormat::new(
                     32,
                     32,
@@ -602,35 +675,99 @@ pub fn start_voice_follow(
                     TARGET_CHANNELS as usize,
                     None,
                 );
-                let (def_period, _) = audio_client
-                    .get_device_period()
-                    .unwrap_or((100_000, 100_000));
-                let mode = StreamMode::PollingShared {
-                    autoconvert: true,
-                    buffer_duration_hns: (def_period * 8).max(800_000),
+
+                let open_mic_stream = |mic_id: Option<&str>| -> Result<(wasapi::AudioClient, wasapi::AudioCaptureClient), String> {
+                    let device = open_wasapi_device(Direction::Capture, mic_id)
+                        .map_err(|_| "无法打开所选麦克风进行语音跟随".to_string())?;
+                    let mut client = device
+                        .get_iaudioclient()
+                        .map_err(|_| "无法获取 WASAPI 音频客户端".to_string())?;
+                    let (def_period, _) = client.get_device_period().unwrap_or((100_000, 100_000));
+                    let mode = StreamMode::PollingShared {
+                        autoconvert: true,
+                        buffer_duration_hns: (def_period * 8).max(800_000),
+                    };
+                    client
+                        .initialize_client(&desired_format, &Direction::Capture, &mode)
+                        .map_err(|_| "WASAPI 麦克风共享流初始化失败".to_string())?;
+                    let cap = client
+                        .get_audiocaptureclient()
+                        .map_err(|_| "获取 WASAPI 采集端失败".to_string())?;
+                    client
+                        .start_stream()
+                        .map_err(|_| "启动 WASAPI 麦克风流失败".to_string())?;
+                    Ok((client, cap))
                 };
-                if audio_client
-                    .initialize_client(&desired_format, &Direction::Capture, &mode)
-                    .is_err()
-                {
-                    let _ = app_clone.emit("asr:error", "WASAPI 麦克风共享流初始化失败");
-                    return;
-                }
-                let Ok(capture_client) = audio_client.get_audiocaptureclient() else {
-                    return;
-                };
-                if audio_client.start_stream().is_err() {
-                    return;
-                }
+
+                let (mut audio_client, mut capture_client) =
+                    match open_mic_stream(mic_device_id.as_deref())
+                        .or_else(|_| open_mic_stream(None))
+                    {
+                        Ok(pair) => pair,
+                        Err(msg) => {
+                            if let Ok(mut guard) = return_cache_slot.lock() {
+                                *guard = Some(CachedRecognizer {
+                                    model_dir: return_model_dir,
+                                    recognizer,
+                                });
+                            }
+                            let _ = app_clone.emit("asr:error", msg);
+                            let _ = app_clone.emit("asr:active", false);
+                            return;
+                        }
+                    };
 
                 let stream = recognizer.create_stream();
                 let mut byte_queue: VecDeque<u8> = VecDeque::with_capacity(65536);
                 let mut stereo_buf: Vec<f32> = Vec::with_capacity(8192);
                 let mut last_heard = String::new();
                 let mut last_emitted_line: Option<usize> = None;
+                let mut stream_fed_samples: usize = 0;
+                let mut consecutive_read_errs: u32 = 0;
+                let mut reconnect_backoff_ms: u64 = 300;
+                const MAX_QUEUE_BYTES: usize = 48_000 * 8 * 2;
+                const MAX_STREAM_SAMPLES_NO_ENDPOINT: usize = 16_000 * 30;
 
                 while !stop_clone.load(Ordering::Relaxed) {
-                    let _ = capture_client.read_from_device_to_deque(&mut byte_queue);
+                    match capture_client.read_from_device_to_deque(&mut byte_queue) {
+                        Ok(_) => {
+                            consecutive_read_errs = 0;
+                            reconnect_backoff_ms = 300;
+                        }
+                        Err(_) => {
+                            consecutive_read_errs = consecutive_read_errs.saturating_add(1);
+                            if consecutive_read_errs >= 15 {
+                                let _ = audio_client.stop_stream();
+                                byte_queue.clear();
+                                let mut reconnected = false;
+                                while !stop_clone.load(Ordering::Relaxed) {
+                                    thread::sleep(Duration::from_millis(reconnect_backoff_ms));
+                                    if let Ok((new_client, new_cap)) =
+                                        open_mic_stream(mic_device_id.as_deref())
+                                            .or_else(|_| open_mic_stream(None))
+                                    {
+                                        audio_client = new_client;
+                                        capture_client = new_cap;
+                                        consecutive_read_errs = 0;
+                                        reconnect_backoff_ms = 300;
+                                        reconnected = true;
+                                        break;
+                                    }
+                                    reconnect_backoff_ms = (reconnect_backoff_ms * 2).min(3000);
+                                }
+                                if !reconnected {
+                                    break;
+                                }
+                                continue;
+                            }
+                        }
+                    }
+
+                    if byte_queue.len() > MAX_QUEUE_BYTES {
+                        let excess = (byte_queue.len() - MAX_QUEUE_BYTES / 2) & !7;
+                        byte_queue.drain(..excess);
+                    }
+
                     let avail_frames = byte_queue.len() / 8;
 
                     if avail_frames > 0 {
@@ -651,6 +788,7 @@ pub fn start_voice_follow(
                         let mono16k = downsample_48k_stereo_to_16k_mono(&stereo_buf);
                         if !mono16k.is_empty() {
                             stream.accept_waveform(16_000, &mono16k);
+                            stream_fed_samples = stream_fed_samples.saturating_add(mono16k.len());
                             while recognizer.is_ready(&stream) {
                                 recognizer.decode(&stream);
                             }
@@ -678,9 +816,12 @@ pub fn start_voice_follow(
                                 }
                             }
 
-                            if recognizer.is_endpoint(&stream) {
+                            if recognizer.is_endpoint(&stream)
+                                || stream_fed_samples >= MAX_STREAM_SAMPLES_NO_ENDPOINT
+                            {
                                 recognizer.reset(&stream);
                                 last_heard.clear();
+                                stream_fed_samples = 0;
                             }
                         }
                     }
@@ -689,10 +830,26 @@ pub fn start_voice_follow(
                 }
 
                 let _ = audio_client.stop_stream();
+                drop(stream);
+                // Return warm OnlineRecognizer to cache so the next start is <20ms!
+                if let Ok(mut guard) = return_cache_slot.lock() {
+                    *guard = Some(CachedRecognizer {
+                        model_dir: return_model_dir,
+                        recognizer,
+                    });
+                }
             }
             #[cfg(not(target_os = "windows"))]
             {
-                let _ = (recognizer, stop_clone, matcher_clone, app_clone, mic_device_id);
+                let _ = (
+                    recognizer,
+                    stop_clone,
+                    matcher_clone,
+                    app_clone,
+                    mic_device_id,
+                    return_cache_slot,
+                    return_model_dir,
+                );
             }
         })
         .map_err(|e| format!("启动语音跟随线程失败: {e}"))?;
@@ -708,19 +865,38 @@ pub fn start_voice_follow(
     Ok(())
 }
 
-fn stop_voice_follow_internal(state: &VoiceAsrState) {
-    let taken = state.active.lock().ok().and_then(|mut g| g.take());
-    if let Some(mut sess) = taken {
-        sess.stop_flag.store(true, Ordering::SeqCst);
-        if let Some(h) = sess.worker_join.take() {
-            let _ = h.join();
+pub fn stop_voice_follow_from_app(app: &AppHandle) {
+    if let Some(state) = app.try_state::<VoiceAsrState>() {
+        let taken = state.active.lock().ok().and_then(|mut g| g.take());
+        if let Some(mut sess) = taken {
+            sess.stop_flag.store(true, Ordering::SeqCst);
+            let _ = app.emit("asr:active", false);
+            if let Some(h) = sess.worker_join.take() {
+                let _ = thread::Builder::new()
+                    .name("cuecast-asr-stop".to_string())
+                    .spawn(move || {
+                        let _ = h.join();
+                    });
+            }
         }
     }
 }
 
 #[tauri::command]
-pub fn stop_voice_follow(app: AppHandle, state: State<'_, VoiceAsrState>) -> Result<(), String> {
-    stop_voice_follow_internal(&state);
+pub async fn stop_voice_follow(
+    app: AppHandle,
+    state: State<'_, VoiceAsrState>,
+) -> Result<(), String> {
+    let taken = state.active.lock().ok().and_then(|mut g| g.take());
+    if let Some(mut sess) = taken {
+        sess.stop_flag.store(true, Ordering::SeqCst);
+        if let Some(h) = sess.worker_join.take() {
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                let _ = h.join();
+            })
+            .await;
+        }
+    }
     let _ = app.emit("asr:active", false);
     Ok(())
 }

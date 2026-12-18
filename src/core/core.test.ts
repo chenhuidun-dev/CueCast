@@ -14,7 +14,13 @@ import {
   mergeTimeRanges,
 } from "./silenceCut.ts";
 import { findActiveKeystroke, findActiveSubtitleCue, parseSrt } from "./subtitles.ts";
-import { localBreathCut } from "./scriptTools.ts";
+import {
+  localBreathCut,
+  mergeLineWithPrev,
+  splitLineAtToken,
+  toggleBreathGapAfter,
+  tokenizeForManualSplit,
+} from "./scriptTools.ts";
 import type { MouseEventItem } from "../types.ts";
 
 function buildPcm16StereoWav(sampleRate: number, frames: number, fillValue: number): ArrayBuffer {
@@ -149,6 +155,26 @@ test("localBreathCut splits long Chinese/English paragraph into rhythmic lines",
   const out = localBreathCut(raw, 16);
   const lines = out.split("\n").filter((l) => l.trim().length > 0);
   assert.ok(lines.length >= 3, `expected >=3 breath lines, got ${lines.length}`);
+});
+
+test("manual click-to-split, merge, and breath gap helpers work cleanly", () => {
+  const tokens = tokenizeForManualSplit("欢迎使用CueCast提词器");
+  assert.deepEqual(tokens, ["欢", "迎", "使", "用", "CueCast", "提", "词", "器"]);
+
+  const split = splitLineAtToken(["欢迎使用CueCast提词器"], 0, 3);
+  assert.deepEqual(split, ["欢迎使用", "CueCast提词器"]);
+
+  const merged = mergeLineWithPrev(split, 1);
+  assert.deepEqual(merged, ["欢迎使用CueCast提词器"]);
+
+  const asciiMerged = mergeLineWithPrev(["Hello", "World"], 1);
+  assert.deepEqual(asciiMerged, ["Hello World"]);
+
+  const withGap = toggleBreathGapAfter(["第一句", "第二句"], 0);
+  assert.deepEqual(withGap, ["第一句", "", "第二句"]);
+
+  const gapRemoved = toggleBreathGapAfter(withGap, 0);
+  assert.deepEqual(gapRemoved, ["第一句", "第二句"]);
 });
 
 test("parseSrt, findActiveSubtitleCue, and findActiveKeystroke work accurately", () => {

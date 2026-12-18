@@ -31,10 +31,12 @@ import type {
   HotkeyConfig,
   MonitorInfo,
   ProjectManifest,
+  PrompterConfig,
   PrompterStatus,
   ResolvedSettingsView,
   WindowInfo,
 } from "../types";
+import type { SettingsTab } from "../components/SettingsModal";
 
 const EditorView = lazy(() =>
   import("../components/EditorView").then((m) => ({ default: m.EditorView }))
@@ -127,6 +129,7 @@ export function StudioWindow() {
 
   // Settings modal & Close confirmation modal state
   const [showSettings, setShowSettings] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("storage");
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const [rememberCloseChoice, setRememberCloseChoice] = useState(false);
   const [settingsView, setSettingsView] = useState<ResolvedSettingsView | null>(null);
@@ -198,6 +201,13 @@ export function StudioWindow() {
       setProjectsDirDraft(view.effective_projects_dir);
       setModelsDirDraft(view.effective_models_dir);
       setHotkeyDraft(view.settings.hotkeys);
+      const pc = view.settings.prompter;
+      if (pc) {
+        setPrompterOpacity(pc.opacity);
+        setAutoShowPrompter(pc.auto_show_on_record);
+        setAutoScrollPrompter(pc.auto_scroll_on_record);
+        setAutoClosePrompterOnStop(pc.auto_hide_on_stop);
+      }
     } catch {
       // ignore
     }
@@ -437,10 +447,29 @@ export function StudioWindow() {
       setRememberCloseChoice(false);
       setShowCloseConfirm(true);
     });
+    const unlistenOpenSettingsTab = listen<string>("studio:open-settings-tab", (ev) => {
+      const targetTab = (["storage", "prompter", "models", "hotkeys"].includes(ev.payload)
+        ? ev.payload
+        : "prompter") as SettingsTab;
+      setEditingProject(null);
+      setSettingsTab(targetTab);
+      setSettingsNotice(null);
+      void refreshSettings();
+      setShowSettings(true);
+    });
+    const unlistenPrompterCfg = listen<PrompterConfig>("settings:prompter-updated", (ev) => {
+      const pc = ev.payload;
+      setPrompterOpacity(pc.opacity);
+      setAutoShowPrompter(pc.auto_show_on_record);
+      setAutoScrollPrompter(pc.auto_scroll_on_record);
+      setAutoClosePrompterOnStop(pc.auto_hide_on_stop);
+    });
     return () => {
       void unlistenPrompter.then((fn) => fn());
       void unlistenCT.then((fn) => fn());
       void unlistenCloseReq.then((fn) => fn());
+      void unlistenOpenSettingsTab.then((fn) => fn());
+      void unlistenPrompterCfg.then((fn) => fn());
     };
   }, [refreshSettings, refreshSources, refreshProjects]);
 
@@ -1101,6 +1130,21 @@ export function StudioWindow() {
     }
   };
 
+  const handleSavePrompterConfig = useCallback(
+    async (config: PrompterConfig, silent = false) => {
+      try {
+        const view = await invoke<ResolvedSettingsView>("update_prompter_config", { config });
+        setSettingsView(view);
+        if (!silent) {
+          setSettingsNotice("提词器与 AI 配置已保存并实时同步。");
+        }
+      } catch (e) {
+        setSettingsNotice(`保存提词器配置失败: ${e}`);
+      }
+    },
+    []
+  );
+
   const handleConfirmClose = async (action: "minimize" | "exit") => {
     setShowCloseConfirm(false);
     try {
@@ -1303,6 +1347,7 @@ export function StudioWindow() {
 
           <button
             onClick={() => {
+              setSettingsTab("storage");
               setSettingsNotice(null);
               void refreshSettings();
               setShowSettings(true);
@@ -1382,6 +1427,7 @@ export function StudioWindow() {
           errorMsg={errorMsg}
           hotkeyWarnings={hotkeyWarnings}
           onOpenSettings={() => {
+            setSettingsTab("hotkeys");
             setSettingsNotice(null);
             void refreshSettings();
             setShowSettings(true);
@@ -1413,11 +1459,12 @@ export function StudioWindow() {
         </Suspense>
       )}
 
-      {/* Clean 3-Tab Settings Modal (lazy-loaded on demand) */}
+      {/* Clean 4-Tab Settings Modal (lazy-loaded on demand) */}
       {showSettings && (
         <Suspense fallback={null}>
           <SettingsModal
             open={showSettings}
+            initialTab={settingsTab}
             onClose={() => setShowSettings(false)}
             settingsView={settingsView}
             projectsDirDraft={projectsDirDraft}
@@ -1435,6 +1482,7 @@ export function StudioWindow() {
             onRefreshSettings={() => void refreshSettings()}
             onChangeCloseBehavior={(b) => void handleChangeCloseBehavior(b)}
             onChangeAutoSegmentMinutes={(m) => void handleChangeAutoSegmentMinutes(m)}
+            onSavePrompterConfig={handleSavePrompterConfig}
           />
         </Suspense>
       )}

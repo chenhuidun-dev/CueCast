@@ -2,6 +2,7 @@ use crate::voice_asr::{
     is_model_ready, is_sensevoice_ready, MODEL_FOLDER_NAME, SENSEVOICE_FOLDER_NAME,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
@@ -29,6 +30,200 @@ fn default_close_behavior() -> String {
     "ask".to_string()
 }
 
+fn default_font_size() -> u32 {
+    22
+}
+fn default_line_height() -> f32 {
+    1.35
+}
+fn default_opacity() -> f32 {
+    0.9
+}
+fn default_scroll_speed() -> u32 {
+    38
+}
+fn default_text_align() -> String {
+    "center".to_string()
+}
+fn default_true() -> bool {
+    true
+}
+fn default_ai_provider() -> String {
+    "deepseek".to_string()
+}
+fn default_ai_base_url() -> String {
+    "https://api.deepseek.com".to_string()
+}
+fn default_ai_model() -> String {
+    "deepseek-chat".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct AiProviderProfile {
+    pub base_url: String,
+    pub api_key: String,
+    pub model: String,
+}
+
+impl Default for AiProviderProfile {
+    fn default() -> Self {
+        Self {
+            base_url: String::new(),
+            api_key: String::new(),
+            model: String::new(),
+        }
+    }
+}
+
+pub fn default_ai_profiles() -> HashMap<String, AiProviderProfile> {
+    let mut map = HashMap::new();
+    map.insert(
+        "deepseek".to_string(),
+        AiProviderProfile {
+            base_url: "https://api.deepseek.com".to_string(),
+            api_key: String::new(),
+            model: "deepseek-chat".to_string(),
+        },
+    );
+    map.insert(
+        "openai".to_string(),
+        AiProviderProfile {
+            base_url: "https://api.openai.com/v1".to_string(),
+            api_key: String::new(),
+            model: "gpt-4o-mini".to_string(),
+        },
+    );
+    map.insert(
+        "ollama".to_string(),
+        AiProviderProfile {
+            base_url: "http://localhost:11434/v1".to_string(),
+            api_key: String::new(),
+            model: "qwen2.5:7b".to_string(),
+        },
+    );
+    map.insert(
+        "custom".to_string(),
+        AiProviderProfile {
+            base_url: String::new(),
+            api_key: String::new(),
+            model: String::new(),
+        },
+    );
+    map
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrompterConfig {
+    #[serde(default = "default_font_size")]
+    pub font_size: u32,
+    #[serde(default = "default_line_height")]
+    pub line_height: f32,
+    #[serde(default = "default_opacity")]
+    pub opacity: f32,
+    #[serde(default = "default_scroll_speed")]
+    pub scroll_speed: u32,
+    #[serde(default = "default_text_align")]
+    pub text_align: String, // "center" | "left"
+    #[serde(default)]
+    pub mirror_horizontal: bool,
+    #[serde(default = "default_true")]
+    pub show_guide_line: bool,
+    #[serde(default)]
+    pub auto_show_on_record: bool,
+    #[serde(default = "default_true")]
+    pub auto_scroll_on_record: bool,
+    #[serde(default = "default_true")]
+    pub auto_hide_on_stop: bool,
+    #[serde(default = "default_ai_provider")]
+    pub ai_provider: String, // "deepseek" | "openai" | "ollama" | "custom"
+    #[serde(default = "default_ai_base_url")]
+    pub ai_base_url: String,
+    #[serde(default)]
+    pub ai_api_key: String,
+    #[serde(default = "default_ai_model")]
+    pub ai_model: String,
+    /// Strictly isolated per-provider AI credentials & endpoints so DeepSeek / ChatGPT / Ollama never overwrite each other.
+    #[serde(default = "default_ai_profiles")]
+    pub ai_profiles: HashMap<String, AiProviderProfile>,
+}
+
+impl Default for PrompterConfig {
+    fn default() -> Self {
+        Self {
+            font_size: default_font_size(),
+            line_height: default_line_height(),
+            opacity: default_opacity(),
+            scroll_speed: default_scroll_speed(),
+            text_align: default_text_align(),
+            mirror_horizontal: false,
+            show_guide_line: true,
+            auto_show_on_record: false,
+            auto_scroll_on_record: true,
+            auto_hide_on_stop: true,
+            ai_provider: default_ai_provider(),
+            ai_base_url: default_ai_base_url(),
+            ai_api_key: String::new(),
+            ai_model: default_ai_model(),
+            ai_profiles: default_ai_profiles(),
+        }
+    }
+}
+
+impl PrompterConfig {
+    pub fn sanitized(mut self) -> Self {
+        self.font_size = self.font_size.clamp(14, 44);
+        self.line_height = if self.line_height.is_finite() {
+            (self.line_height.clamp(1.1, 2.4) * 100.0).round() / 100.0
+        } else {
+            default_line_height()
+        };
+        self.opacity = if self.opacity.is_finite() {
+            self.opacity.clamp(0.3, 1.0)
+        } else {
+            default_opacity()
+        };
+        self.scroll_speed = self.scroll_speed.clamp(8, 140);
+        if self.text_align != "left" && self.text_align != "center" {
+            self.text_align = default_text_align();
+        }
+        if !matches!(
+            self.ai_provider.as_str(),
+            "deepseek" | "openai" | "ollama" | "custom"
+        ) {
+            self.ai_provider = default_ai_provider();
+        }
+
+        // Ensure all 4 isolated provider slots exist with clean trimmed fields
+        let defaults = default_ai_profiles();
+        for (k, def_prof) in defaults {
+            let entry = self.ai_profiles.entry(k).or_insert_with(|| def_prof.clone());
+            entry.base_url = entry.base_url.trim().to_string();
+            entry.api_key = entry.api_key.trim().to_string();
+            entry.model = entry.model.trim().to_string();
+            if entry.base_url.is_empty() && !def_prof.base_url.is_empty() {
+                entry.base_url = def_prof.base_url;
+            }
+            if entry.model.is_empty() && !def_prof.model.is_empty() {
+                entry.model = def_prof.model;
+            }
+        }
+
+        // Migrate legacy flat fields into the active provider slot if that slot had no key yet
+        let flat_key = self.ai_api_key.trim().to_string();
+        if let Some(active) = self.ai_profiles.get_mut(&self.ai_provider) {
+            if active.api_key.is_empty() && !flat_key.is_empty() {
+                active.api_key = flat_key;
+            }
+            self.ai_base_url = active.base_url.clone();
+            self.ai_api_key = active.api_key.clone();
+            self.ai_model = active.model.clone();
+        }
+        self
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -40,6 +235,8 @@ pub struct AppSettings {
     /// Auto rolling segment duration in minutes (0 = disabled by default; e.g. 60/120/180/300 or custom).
     #[serde(default)]
     pub auto_segment_minutes: u32,
+    #[serde(default)]
+    pub prompter: PrompterConfig,
 }
 
 impl Default for AppSettings {
@@ -50,6 +247,7 @@ impl Default for AppSettings {
             hotkeys: HotkeyConfig::default(),
             close_behavior: default_close_behavior(),
             auto_segment_minutes: 0,
+            prompter: PrompterConfig::default(),
         }
     }
 }
@@ -67,7 +265,8 @@ fn settings_file_path(app: &AppHandle) -> Result<PathBuf, String> {
 pub fn load_settings(app: &AppHandle) -> AppSettings {
     if let Ok(path) = settings_file_path(app) {
         if let Ok(raw) = std::fs::read_to_string(path) {
-            if let Ok(cfg) = serde_json::from_str::<AppSettings>(&raw) {
+            if let Ok(mut cfg) = serde_json::from_str::<AppSettings>(&raw) {
+                cfg.prompter = cfg.prompter.sanitized();
                 return cfg;
             }
         }
@@ -313,6 +512,22 @@ pub fn update_auto_segment_minutes(
 }
 
 #[tauri::command]
+pub fn update_prompter_config(
+    app: AppHandle,
+    config: PrompterConfig,
+) -> Result<ResolvedSettingsView, String> {
+    let clean = config.sanitized();
+    let mut cfg = load_settings(&app);
+    cfg.prompter = clean.clone();
+    save_settings(&app, &cfg)?;
+
+    // Apply opacity immediately if prompter window exists
+    let _ = crate::prompter::apply_prompter_opacity_if_needed(&app, clean.opacity);
+    let _ = app.emit("settings:prompter-updated", &clean);
+    build_settings_view(&app, false)
+}
+
+#[tauri::command]
 pub async fn pick_folder(
     app: AppHandle,
     title: Option<String>,
@@ -426,5 +641,41 @@ mod tests {
         assert!(!moved_again);
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_prompter_config_defaults_and_legacy_compat() {
+        let legacy_json = r#"{"projects_dir": null, "close_behavior": "minimize"}"#;
+        let parsed: AppSettings = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(parsed.close_behavior, "minimize");
+        assert_eq!(parsed.prompter.font_size, 22);
+        assert!((parsed.prompter.line_height - 1.35).abs() < 0.001);
+        assert_eq!(parsed.prompter.ai_base_url, "https://api.deepseek.com");
+        assert_eq!(parsed.prompter.ai_model, "deepseek-chat");
+
+        let clamped = PrompterConfig {
+            font_size: 999,
+            line_height: 0.2,
+            opacity: 0.05,
+            scroll_speed: 500,
+            text_align: "invalid".into(),
+            ai_base_url: "  ".into(),
+            ..PrompterConfig::default()
+        }
+        .sanitized();
+        assert_eq!(clamped.font_size, 44);
+        assert!((clamped.line_height - 1.1).abs() < 0.001);
+        assert!((clamped.opacity - 0.3).abs() < 0.001);
+        assert_eq!(clamped.scroll_speed, 140);
+        assert_eq!(clamped.text_align, "center");
+        assert_eq!(clamped.ai_base_url, "https://api.deepseek.com");
+        assert_eq!(
+            clamped.ai_profiles.get("openai").unwrap().base_url,
+            "https://api.openai.com/v1"
+        );
+        assert_eq!(
+            clamped.ai_profiles.get("openai").unwrap().model,
+            "gpt-4o-mini"
+        );
     }
 }

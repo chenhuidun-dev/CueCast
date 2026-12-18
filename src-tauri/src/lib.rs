@@ -370,9 +370,11 @@ pub fn run() {
                 let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             }
 
-            // Pre-apply stealth content protection on startup
+            // Pre-apply stealth content protection & top-center position on startup for <20ms instant open!
+            let startup_cfg = load_settings(app.handle());
             if let Some(prompter_win) = app.get_webview_window("prompter") {
-                let _ = prompter::configure_stealth_prompter(&prompter_win, 0.9);
+                let _ = prompter::position_prompter_top_center(&prompter_win);
+                let _ = prompter::configure_stealth_prompter(&prompter_win, startup_cfg.prompter.opacity);
             }
             if let Some(region_win) = app.get_webview_window("region") {
                 let _ = region_win.set_content_protected(true);
@@ -471,6 +473,7 @@ pub fn run() {
             prompter::set_prompter_opacity,
             prompter::set_prompter_click_through,
             prompter::verify_prompter_affinity,
+            prompter::open_prompter_settings,
             prompter::show_hud,
             prompter::hide_hud,
             capture_screen::list_monitors,
@@ -520,6 +523,7 @@ pub fn run() {
             settings::update_storage_paths,
             settings::update_close_behavior,
             settings::update_auto_segment_minutes,
+            settings::update_prompter_config,
             settings::pick_folder,
             settings::pick_video_file,
             settings::pick_image_file,
@@ -532,6 +536,7 @@ pub fn run() {
             voice_asr::get_asr_model_status,
             voice_asr::download_asr_model,
             voice_asr::download_sensevoice_model,
+            voice_asr::prewarm_voice_follow_model,
             voice_asr::start_voice_follow,
             voice_asr::stop_voice_follow,
             voice_asr::update_voice_script,
@@ -540,6 +545,8 @@ pub fn run() {
             voice_asr::transcribe_pcm16k_to_srt,
             script_tools::import_script_bytes,
             script_tools::ai_breath_cuts,
+            script_tools::test_ai_connection,
+            script_tools::fetch_ai_models,
             script_tools::save_text_file,
         ])
         .run(tauri::generate_context!())

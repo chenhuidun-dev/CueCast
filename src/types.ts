@@ -47,12 +47,46 @@ export type HotkeyConfig = {
 
 export type CloseBehavior = "ask" | "minimize" | "exit";
 
+export type PrompterAiProvider = "deepseek" | "openai" | "ollama" | "custom";
+
+export type AiProviderProfile = {
+  base_url: string;
+  api_key: string;
+  model: string;
+};
+
+export type PrompterConfig = {
+  font_size: number;
+  line_height: number;
+  opacity: number;
+  scroll_speed: number;
+  text_align: "center" | "left";
+  mirror_horizontal: boolean;
+  show_guide_line: boolean;
+  auto_show_on_record: boolean;
+  auto_scroll_on_record: boolean;
+  auto_hide_on_stop: boolean;
+  ai_provider: PrompterAiProvider;
+  ai_base_url: string;
+  ai_api_key: string;
+  ai_model: string;
+  ai_profiles?: Partial<Record<PrompterAiProvider, AiProviderProfile>>;
+};
+
+export type AiConnectionTestResult = {
+  ok: boolean;
+  latency_ms: number;
+  model_used: string;
+  message: string;
+};
+
 export type AppSettings = {
   projects_dir: string | null;
   models_dir: string | null;
   hotkeys: HotkeyConfig;
   close_behavior?: CloseBehavior;
   auto_segment_minutes?: number;
+  prompter?: PrompterConfig;
 };
 
 export type WavMetadata = {
